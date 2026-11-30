@@ -2,34 +2,40 @@ import httpClient from '../api/httpClient';
 
 const authService = {
   async login({ identifier, password }) {
-    const payload = identifier.includes('@')
-      ? { email: identifier.trim(), password }
-      : { username: identifier.trim(), password };
-    const { data } = await httpClient.post('/auth/login/', payload);
-    return data;
-  },
-
-  async register({ nombre, username, email, password }) {
-    const { data } = await httpClient.post('/auth/register/', {
-      nombre: nombre.trim(),
-      username: username.trim(),
-      email: email.trim(),
+    const loginValue = (identifier || '').trim();
+    const { data } = await httpClient.post('/usuarios/login/', {
+      usuario: loginValue,
       password,
     });
     return data;
   },
 
+  async register({ nombre, username, usuario, correo, email, celular, password }) {
+    const payload = {
+      usuario: (usuario || username || '').trim(),
+      correo: (correo || email || '').trim(),
+      password,
+    };
+    if (nombre?.trim()) payload.nombre = nombre.trim();
+    if (celular?.trim()) payload.celular = celular.trim();
+
+    const { data } = await httpClient.post('/usuarios/registro/', payload);
+    return data;
+  },
+
   async getProfile() {
-    const { data } = await httpClient.get('/auth/me/');
+    const { data } = await httpClient.get('/usuarios/perfil/');
+    return data;
+  },
+
+  async refreshToken(refresh) {
+    const { data } = await httpClient.post('/usuarios/token/refresh/', { refresh });
     return data;
   },
 
   async logout() {
-    try {
-      await httpClient.post('/auth/logout/');
-    } catch {
-      // El cierre de sesión local siempre debe completarse aunque el servidor no responda.
-    }
+    // SimpleJWT no requiere endpoint obligatorio para cerrar sesión local
+    return Promise.resolve();
   },
 };
 

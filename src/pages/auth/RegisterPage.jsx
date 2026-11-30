@@ -3,7 +3,49 @@ import { Link, useNavigate } from 'react-router-dom';
 import { Compass, Eye, EyeOff, Lock, Mail, User } from 'lucide-react';
 import AlertBanner from '../../components/common/AlertBanner';
 import { useAuth } from '../../context/AuthContext';
-import { validateRegisterForm } from '../../utils/validators';
+
+const PATRON_USUARIO = /^[A-Za-z0-9_]{4,30}$/;
+const PATRON_CORREO = /^[\w.+\-]+@[A-Za-z0-9\-]+(\.[A-Za-z0-9\-]+)+$/;
+const PATRON_CONTRASENA = /^(?=.*[A-Za-z])(?=.*\d).{8,64}$/;
+const PATRON_NOMBRE = /^[A-Za-zÁÉÍÓÚÜÑáéíóúüñ' ]{2,100}$/;
+
+function validarFormularioRegistro(form) {
+  const errors = {};
+  const nombre = (form.nombre || '').trim();
+  const usuario = (form.usuario || '').trim();
+  const correo = (form.correo || '').trim();
+  const password = form.password || '';
+  const confirmPassword = form.confirmPassword || '';
+
+  if (nombre && !PATRON_NOMBRE.test(nombre)) {
+    errors.nombre =
+      'El nombre solo puede tener letras y espacios (mínimo 2 caracteres).';
+  }
+  if (!usuario) {
+    errors.usuario = 'El nombre de usuario es obligatorio.';
+  } else if (!PATRON_USUARIO.test(usuario)) {
+    errors.usuario =
+      'El usuario debe tener de 4 a 30 caracteres: letras, números o guion bajo.';
+  }
+  if (!correo) {
+    errors.correo = 'El correo electrónico es obligatorio.';
+  } else if (!PATRON_CORREO.test(correo)) {
+    errors.correo = 'El correo electrónico no tiene un formato válido.';
+  }
+  if (!password) {
+    errors.password = 'La contraseña es obligatoria.';
+  } else if (!PATRON_CONTRASENA.test(password)) {
+    errors.password =
+      'La contraseña debe tener de 8 a 64 caracteres, con al menos una letra y un número.';
+  }
+  if (!confirmPassword) {
+    errors.confirmPassword = 'Debes confirmar tu contraseña.';
+  } else if (password !== confirmPassword) {
+    errors.confirmPassword = 'Las contraseñas no coinciden.';
+  }
+
+  return errors;
+}
 
 export default function RegisterPage() {
   const { register, isLoading } = useAuth();
@@ -11,8 +53,8 @@ export default function RegisterPage() {
 
   const [form, setForm] = useState({
     nombre: '',
-    username: '',
-    email: '',
+    usuario: '',
+    correo: '',
     password: '',
     confirmPassword: '',
   });
@@ -31,15 +73,27 @@ export default function RegisterPage() {
 
   const handleSubmit = async (e) => {
     e.preventDefault();
-    const errors = validateRegisterForm(form);
+    const errors = validarFormularioRegistro(form);
     if (Object.keys(errors).length > 0) {
       setFieldErrors(errors);
       return;
     }
 
     try {
-      await register(form);
-      navigate('/viajes', { replace: true });
+      const created = await register({
+        nombre: form.nombre,
+        usuario: form.usuario,
+        correo: form.correo,
+        password: form.password,
+      });
+      if (created?.token || localStorage.getItem('travelmate_token')) {
+        navigate('/viajes', { replace: true });
+      } else {
+        navigate('/login', {
+          replace: true,
+          state: { registeredUser: form.usuario.trim() },
+        });
+      }
     } catch (err) {
       setServerError(
         err.userMessage || 'No fue posible completar el registro.'
@@ -49,7 +103,6 @@ export default function RegisterPage() {
 
   return (
     <div className="grid min-h-screen bg-slate-50 lg:grid-cols-12">
-      {/* Panel visual */}
       <div className="relative hidden overflow-hidden bg-gradient-to-br from-indigo-700 via-violet-700 to-indigo-900 p-12 text-white lg:col-span-7 lg:flex lg:flex-col lg:justify-between">
         <img
           src="/src/assets/images/travel_amalfi_coast_1795931233228.jpg"
@@ -83,7 +136,6 @@ export default function RegisterPage() {
         </p>
       </div>
 
-      {/* Formulario */}
       <div className="flex flex-col justify-center px-4 py-10 sm:px-8 lg:col-span-5 lg:px-14">
         <div className="mx-auto w-full max-w-md">
           <div className="mb-8 flex items-center gap-2.5 lg:hidden">
@@ -138,7 +190,7 @@ export default function RegisterPage() {
                     type="text"
                     value={form.nombre}
                     onChange={handleChange}
-                    placeholder="Ej. Camila Vega"
+                    placeholder="Ej. Juan Castillo"
                     data-testid="register-nombre-input"
                     aria-invalid={Boolean(fieldErrors.nombre)}
                     className={`w-full rounded-2xl border bg-slate-50/70 py-2.5 pl-10 pr-4 text-sm text-slate-900 placeholder:text-slate-400 focus:bg-white focus:outline-none focus:ring-2 ${
@@ -161,40 +213,40 @@ export default function RegisterPage() {
 
               <div>
                 <label
-                  htmlFor="register-username"
+                  htmlFor="register-usuario"
                   className="mb-1.5 block text-sm font-medium text-slate-700"
                 >
                   Nombre de usuario
                 </label>
                 <input
-                  id="register-username"
-                  name="username"
+                  id="register-usuario"
+                  name="usuario"
                   type="text"
-                  value={form.username}
+                  value={form.usuario}
                   onChange={handleChange}
-                  placeholder="camila.vega"
+                  placeholder="juan_castillo"
                   data-testid="register-username-input"
-                  aria-invalid={Boolean(fieldErrors.username)}
+                  aria-invalid={Boolean(fieldErrors.usuario)}
                   className={`w-full rounded-2xl border bg-slate-50/70 px-4 py-2.5 text-sm text-slate-900 placeholder:text-slate-400 focus:bg-white focus:outline-none focus:ring-2 ${
-                    fieldErrors.username
+                    fieldErrors.usuario
                       ? 'border-rose-300 focus:ring-rose-200'
                       : 'border-slate-200 focus:border-indigo-500 focus:ring-indigo-100'
                   }`}
                 />
-                {fieldErrors.username && (
+                {fieldErrors.usuario && (
                   <p
                     role="alert"
                     data-testid="register-username-error"
                     className="mt-1 text-xs font-medium text-rose-600"
                   >
-                    {fieldErrors.username}
+                    {fieldErrors.usuario}
                   </p>
                 )}
               </div>
 
               <div>
                 <label
-                  htmlFor="register-email"
+                  htmlFor="register-correo"
                   className="mb-1.5 block text-sm font-medium text-slate-700"
                 >
                   Correo electrónico
@@ -205,28 +257,28 @@ export default function RegisterPage() {
                     aria-hidden="true"
                   />
                   <input
-                    id="register-email"
-                    name="email"
+                    id="register-correo"
+                    name="correo"
                     type="email"
-                    value={form.email}
+                    value={form.correo}
                     onChange={handleChange}
-                    placeholder="camila@correo.com"
+                    placeholder="juan.castillo@ejemplo.com"
                     data-testid="register-email-input"
-                    aria-invalid={Boolean(fieldErrors.email)}
+                    aria-invalid={Boolean(fieldErrors.correo)}
                     className={`w-full rounded-2xl border bg-slate-50/70 py-2.5 pl-10 pr-4 text-sm text-slate-900 placeholder:text-slate-400 focus:bg-white focus:outline-none focus:ring-2 ${
-                      fieldErrors.email
+                      fieldErrors.correo
                         ? 'border-rose-300 focus:ring-rose-200'
                         : 'border-slate-200 focus:border-indigo-500 focus:ring-indigo-100'
                     }`}
                   />
                 </div>
-                {fieldErrors.email && (
+                {fieldErrors.correo && (
                   <p
                     role="alert"
                     data-testid="register-email-error"
                     className="mt-1 text-xs font-medium text-rose-600"
                   >
-                    {fieldErrors.email}
+                    {fieldErrors.correo}
                   </p>
                 )}
               </div>
@@ -250,7 +302,7 @@ export default function RegisterPage() {
                       type={showPassword ? 'text' : 'password'}
                       value={form.password}
                       onChange={handleChange}
-                      placeholder="Mín. 6 caracteres"
+                      placeholder="Mín. 8 car., letra y número"
                       data-testid="register-password-input"
                       aria-invalid={Boolean(fieldErrors.password)}
                       className={`w-full rounded-2xl border bg-slate-50/70 py-2.5 pl-9 pr-9 text-sm text-slate-900 placeholder:text-slate-400 focus:bg-white focus:outline-none focus:ring-2 ${

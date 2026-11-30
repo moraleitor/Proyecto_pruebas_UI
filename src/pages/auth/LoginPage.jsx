@@ -1,23 +1,23 @@
 import { useState } from 'react';
-import { Link, useNavigate } from 'react-router-dom';
+import { Link, useLocation, useNavigate } from 'react-router-dom';
 import {
   Compass,
   Eye,
   EyeOff,
   Lock,
-  Mail,
-  Sparkles,
+  User,
 } from 'lucide-react';
 import AlertBanner from '../../components/common/AlertBanner';
 import { useAuth } from '../../context/AuthContext';
-import { validateLoginForm } from '../../utils/validators';
 
 export default function LoginPage() {
   const { login, isLoading } = useAuth();
   const navigate = useNavigate();
+  const location = useLocation();
+  const registeredUser = location.state?.registeredUser || '';
 
   const [form, setForm] = useState({
-    identifier: '',
+    identifier: registeredUser,
     password: '',
     rememberMe: true,
   });
@@ -37,19 +37,15 @@ export default function LoginPage() {
     if (serverError) setServerError('');
   };
 
-  const handleFillDemo = () => {
-    setForm({
-      identifier: 'viajero@travelmate.app',
-      password: 'travelmate123',
-      rememberMe: true,
-    });
-    setFieldErrors({});
-    setServerError('');
-  };
-
   const handleSubmit = async (e) => {
     e.preventDefault();
-    const errors = validateLoginForm(form);
+    const errors = {};
+    if (!form.identifier.trim()) {
+      errors.identifier = 'Ingresa tu nombre de usuario.';
+    }
+    if (!form.password) {
+      errors.password = 'Ingresa tu contraseña.';
+    }
     if (Object.keys(errors).length > 0) {
       setFieldErrors(errors);
       return;
@@ -71,7 +67,6 @@ export default function LoginPage() {
 
   return (
     <div className="grid min-h-screen bg-slate-50 lg:grid-cols-12">
-      {/* Panel visual inspirado en Travo */}
       <div className="relative hidden overflow-hidden bg-gradient-to-br from-indigo-700 via-violet-700 to-indigo-900 p-12 text-white lg:col-span-7 lg:flex lg:flex-col lg:justify-between">
         <img
           src="/src/assets/images/travel_hero_kyoto_1795931232744.jpg"
@@ -126,7 +121,6 @@ export default function LoginPage() {
         </p>
       </div>
 
-      {/* Formulario de acceso */}
       <div className="flex flex-col justify-center px-4 py-10 sm:px-8 lg:col-span-5 lg:px-14">
         <div className="mx-auto w-full max-w-md">
           <div className="mb-8 flex items-center gap-2.5 lg:hidden">
@@ -144,9 +138,17 @@ export default function LoginPage() {
                 Iniciar sesión
               </h1>
               <p className="mt-1.5 text-sm text-slate-500">
-                Ingresa a tu cuenta para gestionar tus próximos viajes.
+                Ingresa con tu usuario para gestionar tus próximos viajes.
               </p>
             </div>
+
+            {registeredUser && !serverError && (
+              <AlertBanner
+                variant="success"
+                message={`Cuenta creada para "${registeredUser}". Ahora inicia sesión con tu contraseña.`}
+                className="mb-5"
+              />
+            )}
 
             {serverError && (
               <AlertBanner
@@ -168,10 +170,10 @@ export default function LoginPage() {
                   htmlFor="login-identifier"
                   className="mb-1.5 block text-sm font-medium text-slate-700"
                 >
-                  Correo o usuario
+                  Nombre de usuario
                 </label>
                 <div className="relative">
-                  <Mail
+                  <User
                     className="pointer-events-none absolute left-3.5 top-1/2 h-4.5 w-4.5 -translate-y-1/2 text-slate-400"
                     aria-hidden="true"
                   />
@@ -182,7 +184,7 @@ export default function LoginPage() {
                     autoComplete="username"
                     value={form.identifier}
                     onChange={handleChange}
-                    placeholder="viajero@travelmate.app"
+                    placeholder="juan_castillo"
                     data-testid="login-identifier-input"
                     aria-invalid={Boolean(fieldErrors.identifier)}
                     className={`w-full rounded-2xl border bg-slate-50/70 py-3 pl-10 pr-4 text-sm text-slate-900 placeholder:text-slate-400 transition-colors focus:bg-white focus:outline-none focus:ring-2 ${
@@ -268,16 +270,6 @@ export default function LoginPage() {
                   />
                   <span>Mantener sesión activa</span>
                 </label>
-
-                <button
-                  type="button"
-                  onClick={handleFillDemo}
-                  data-testid="login-fill-demo"
-                  className="inline-flex items-center gap-1.5 text-xs font-semibold text-indigo-600 hover:text-indigo-700"
-                >
-                  <Sparkles className="h-3.5 w-3.5" aria-hidden="true" />
-                  <span>Cargar cuenta demo</span>
-                </button>
               </div>
 
               <button

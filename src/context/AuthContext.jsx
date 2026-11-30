@@ -7,6 +7,7 @@ import {
   useState,
 } from 'react';
 import {
+  REFRESH_TOKEN_STORAGE_KEY,
   TOKEN_STORAGE_KEY,
   USER_STORAGE_KEY,
 } from '../api/httpClient';
@@ -14,6 +15,24 @@ import authService from '../services/authService';
 import { DEFAULT_USER_AVATAR } from '../utils/constants';
 
 const AuthContext = createContext(null);
+
+function normalizeUserProfile(rawUser, fallback = {}) {
+  if (!rawUser && !fallback.usuario && !fallback.correo) return null;
+  const source = rawUser || {};
+  const usuario = source.usuario || source.username || fallback.usuario || '';
+  const correo = source.correo || source.email || fallback.correo || '';
+  return {
+    ...source,
+    id: source.id_usuario ?? source.id ?? fallback.id ?? null,
+    id_usuario: source.id_usuario ?? source.id ?? fallback.id_usuario ?? null,
+    usuario,
+    username: usuario,
+    correo,
+    email: correo,
+    nombre: source.nombre || usuario || correo,
+    avatar: source.avatar || DEFAULT_USER_AVATAR,
+  };
+}
 
 export function AuthProvider({ children }) {
   const [token, setToken] = useState(() =>
@@ -29,23 +48,24 @@ export function AuthProvider({ children }) {
   });
   const [isLoading, setIsLoading] = useState(false);
 
-  const persistSession = useCallback((nextToken, nextUser) => {
+  const persistSession = useCallback((nextToken, nextUser, refreshToken = null) => {
     if (nextToken) {
       localStorage.setItem(TOKEN_STORAGE_KEY, nextToken);
       setToken(nextToken);
     }
-    if (nextUser) {
-      const normalizedUser = {
-        ...nextUser,
-        avatar: nextUser.avatar || DEFAULT_USER_AVATAR,
-      };
-      localStorage.setItem(USER_STORAGE_KEY, JSON.stringify(normalizedUser));
-      setUser(normalizedUser);
+    if (refreshToken) {
+      localStorage.setItem(REFRESH_TOKEN_STORAGE_KEY, refreshToken);
+    }
+    const normalized = normalizeUserProfile(nextUser);
+    if (normalized) {
+      localStorage.setItem(USER_STORAGE_KEY, JSON.stringify(normalized));
+      setUser(normalized);
     }
   }, []);
 
   const clearSession = useCallback(() => {
     localStorage.removeItem(TOKEN_STORAGE_KEY);
+    localStorage.removeItem(REFRESH_TOKEN_STORAGE_KEY);
     localStorage.removeItem(USER_STORAGE_KEY);
     setToken(null);
     setUser(null);
@@ -67,12 +87,9 @@ export function AuthProvider({ children }) {
       try {
         const data = await authService.login({ identifier, password });
         const jwt = data.access || data.token;
-        const profile = data.user || {
-          username: identifier,
-          email: identifier.includes('@') ? identifier : '',
-          nombre: identifier,
-        };
-        persistSession(jwt, profile);
+        const rawUser = data.usuario || data.user || { usuario: identifier };
+        const profile = normalizeUserProfile(rawUser, { usuario: identifier });
+        persistSession(jwt, profile, data.refresh);
         return profile;
       } finally {
         setIsLoading(false);
@@ -82,19 +99,25 @@ export function AuthProvider({ children }) {
   );
 
   const register = useCallback(
-    async ({ nombre, username, email, password }) => {
+    async ({ nombre, username, usuario, correo, email, celular, password }) => {
       setIsLoading(true);
       try {
+        const resolvedUsuario = usuario || username;
+        const resolvedCorreo = correo || email;
         const data = await authService.register({
           nombre,
-          username,
-          email,
+          usuario: resolvedUsuario,
+          correo: resolvedCorreo,
+          celular,
           password,
         });
-        const jwt = data.access || data.token;
-        const profile = data.user || { nombre, username, email };
-        if (jwt) {
-          persistSession(jwt, profile);
+        const profile = normalizeUserProfile(data, {
+          nombre,
+          usuario: resolvedUsuario,
+          correo: resolvedCorreo,
+        });
+        if (data.access || data.token) {
+          persistSession(data.access || data.token, profile, data.refresh);
         }
         return profile;
       } finally {
