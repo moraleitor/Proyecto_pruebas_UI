@@ -13,6 +13,8 @@ import viajesService from '../../services/viajesService';
 import { RECOMENDACIONES_ECONOMICAS } from '../../utils/recommendations';
 import { validateDestinoForm } from '../../utils/validators';
 
+const getDestinoId = (item) => item?.id_destino ?? item?.id;
+
 export default function DestinosPage() {
   const [destinos, setDestinos] = useState([]);
   const [viajes, setViajes] = useState([]);
@@ -58,7 +60,7 @@ export default function DestinosPage() {
 
   const viajeMap = useMemo(() => {
     const map = new Map();
-    viajes.forEach((v) => map.set(Number(v.id), v));
+    viajes.forEach((v) => map.set(Number(v.id_viaje ?? v.id), v));
     return map;
   }, [viajes]);
 
@@ -69,12 +71,13 @@ export default function DestinosPage() {
 
   const openCreate = () => {
     setEditing(null);
+    const firstTripId = viajes[0] ? getDestinoId(viajes[0]) ?? viajes[0].id_viaje ?? viajes[0].id : '';
     setForm({
       viaje:
         selectedViajeId !== 'todos'
           ? selectedViajeId
-          : viajes[0]?.id
-            ? String(viajes[0].id)
+          : firstTripId
+            ? String(firstTripId)
             : '',
       nombre: '',
       latitud: '',
@@ -91,12 +94,13 @@ export default function DestinosPage() {
       );
       return;
     }
+    const firstTripId = viajes[0].id_viaje ?? viajes[0].id;
     setEditing(null);
     setForm({
       viaje:
         selectedViajeId !== 'todos'
           ? selectedViajeId
-          : String(viajes[0].id),
+          : String(firstTripId),
       nombre: rec.destinoNombre,
       latitud: String(rec.latitud),
       longitud: String(rec.longitud),
@@ -127,10 +131,16 @@ export default function DestinosPage() {
 
     setIsSaving(true);
     try {
-      if (editing?.id) {
-        const updated = await destinosService.update(editing.id, form);
+      const editingId = getDestinoId(editing);
+      if (editingId) {
+        const updated = await destinosService.update(editingId, form);
+        const updatedId = getDestinoId(updated);
         setDestinos((prev) =>
-          prev.map((item) => (item.id === updated.id ? updated : item))
+          prev.map((item) =>
+            getDestinoId(item) === updatedId || getDestinoId(item) === editingId
+              ? updated
+              : item
+          )
         );
       } else {
         const created = await destinosService.create(form);
@@ -148,8 +158,9 @@ export default function DestinosPage() {
     if (!deletingItem) return;
     setIsDeleting(true);
     try {
-      await destinosService.softDelete(deletingItem.id);
-      setDestinos((prev) => prev.filter((d) => d.id !== deletingItem.id));
+      const targetId = getDestinoId(deletingItem);
+      await destinosService.softDelete(targetId);
+      setDestinos((prev) => prev.filter((d) => getDestinoId(d) !== targetId));
       setDeletingItem(null);
     } catch (err) {
       setErrorMsg(err.userMessage || 'Error al eliminar destino.');
@@ -225,11 +236,14 @@ export default function DestinosPage() {
               className="rounded-xl border border-slate-200 bg-slate-50 px-3.5 py-2 text-sm text-slate-900 focus:border-indigo-500 focus:bg-white focus:outline-none"
             >
               <option value="todos">Todos los viajes</option>
-              {viajes.map((v) => (
-                <option key={v.id} value={String(v.id)}>
-                  {v.nombre}
-                </option>
-              ))}
+              {viajes.map((v) => {
+                const tripId = v.id_viaje ?? v.id;
+                return (
+                  <option key={tripId} value={String(tripId)}>
+                    {v.nombre}
+                  </option>
+                );
+              })}
             </select>
           </div>
           <p className="text-xs text-slate-500 tabular-nums">
@@ -263,11 +277,12 @@ export default function DestinosPage() {
                 </thead>
                 <tbody className="divide-y divide-slate-100">
                   {filteredDestinos.map((destino) => {
+                    const destinoId = getDestinoId(destino);
                     const trip = viajeMap.get(Number(destino.viaje));
                     return (
                       <tr
-                        key={destino.id}
-                        data-testid={`destino-row-${destino.id}`}
+                        key={destinoId}
+                        data-testid={`destino-row-${destinoId}`}
                         className="hover:bg-slate-50/70"
                       >
                         <td className="px-6 py-4 font-semibold text-slate-900">
@@ -288,7 +303,7 @@ export default function DestinosPage() {
                               type="button"
                               onClick={() => openEdit(destino)}
                               aria-label={`Editar ${destino.nombre}`}
-                              data-testid={`edit-destino-${destino.id}`}
+                              data-testid={`edit-destino-${destinoId}`}
                               className="inline-flex h-8 w-8 items-center justify-center rounded-lg border border-slate-200 text-slate-600 hover:bg-slate-50 hover:text-indigo-600"
                             >
                               <Edit3 className="h-3.5 w-3.5" />
@@ -297,7 +312,7 @@ export default function DestinosPage() {
                               type="button"
                               onClick={() => setDeletingItem(destino)}
                               aria-label={`Eliminar ${destino.nombre}`}
-                              data-testid={`delete-destino-${destino.id}`}
+                              data-testid={`delete-destino-${destinoId}`}
                               className="inline-flex h-8 w-8 items-center justify-center rounded-lg border border-slate-200 text-slate-600 hover:border-rose-200 hover:bg-rose-50 hover:text-rose-600"
                             >
                               <Trash2 className="h-3.5 w-3.5" />
@@ -349,11 +364,14 @@ export default function DestinosPage() {
               className="w-full rounded-2xl border border-slate-200 bg-slate-50/70 px-4 py-2.5 text-sm text-slate-900 focus:border-indigo-500 focus:bg-white focus:outline-none"
             >
               <option value="">Selecciona un viaje</option>
-              {viajes.map((v) => (
-                <option key={v.id} value={String(v.id)}>
-                  {v.nombre}
-                </option>
-              ))}
+              {viajes.map((v) => {
+                const tripId = v.id_viaje ?? v.id;
+                return (
+                  <option key={tripId} value={String(tripId)}>
+                    {v.nombre}
+                  </option>
+                );
+              })}
             </select>
             {fieldErrors.viaje && (
               <p role="alert" className="mt-1 text-xs font-medium text-rose-600">

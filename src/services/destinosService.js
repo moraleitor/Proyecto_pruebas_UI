@@ -2,42 +2,49 @@ import httpClient from '../api/httpClient';
 
 const ENDPOINT = '/destinos/';
 
+function normalizeDestino(item) {
+  if (!item) return item;
+  const destinoId = item.id_destino ?? item.id;
+  return {
+    ...item,
+    id: destinoId,
+    id_destino: destinoId,
+  };
+}
+
 const destinosService = {
   async list(params = {}) {
     const { data } = await httpClient.get(ENDPOINT, { params });
-    return Array.isArray(data) ? data : data?.results || [];
+    const list = Array.isArray(data) ? data : data?.results || [];
+    return list.map(normalizeDestino);
   },
 
   async create(payload) {
     const { data } = await httpClient.post(ENDPOINT, {
-      ...payload,
       viaje: Number(payload.viaje),
+      nombre: payload.nombre?.trim(),
       latitud: Number(payload.latitud),
       longitud: Number(payload.longitud),
-      activo: true,
     });
-    return data;
+    return normalizeDestino(data);
   },
 
   async update(id, payload) {
-    const { data } = await httpClient.patch(`${ENDPOINT}${id}/`, {
-      ...payload,
-      ...(payload.viaje !== undefined ? { viaje: Number(payload.viaje) } : {}),
-      ...(payload.latitud !== undefined
-        ? { latitud: Number(payload.latitud) }
-        : {}),
-      ...(payload.longitud !== undefined
-        ? { longitud: Number(payload.longitud) }
-        : {}),
-    });
-    return data;
+    const body = { ...payload };
+    if (body.viaje !== undefined) body.viaje = Number(body.viaje);
+    if (body.latitud !== undefined) body.latitud = Number(body.latitud);
+    if (body.longitud !== undefined) body.longitud = Number(body.longitud);
+    delete body.id;
+    delete body.id_destino;
+    delete body.activo;
+
+    const { data } = await httpClient.patch(`${ENDPOINT}${id}/`, body);
+    return normalizeDestino(data);
   },
 
   async softDelete(id) {
-    const { data } = await httpClient.patch(`${ENDPOINT}${id}/`, {
-      activo: false,
-    });
-    return data;
+    await httpClient.delete(`${ENDPOINT}${id}/`);
+    return { id, id_destino: id, activo: false };
   },
 };
 
