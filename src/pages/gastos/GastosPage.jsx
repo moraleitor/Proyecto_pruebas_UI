@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import { Check, Plus, Trash2, Wallet, X } from 'lucide-react';
+import { Check, Plus, Trash2, Wallet } from 'lucide-react';
 import AlertBanner from '../../components/common/AlertBanner';
 import ApproxCurrencyNote from '../../components/common/ApproxCurrencyNote';
 import ConfirmModal from '../../components/common/ConfirmModal';
@@ -20,6 +20,9 @@ import {
   formatDate,
 } from '../../utils/formatters';
 import { validateGastoForm } from '../../utils/validators';
+
+const getGastoId = (g) => g?.id_gasto ?? g?.id;
+const getViajeId = (v) => v?.id_viaje ?? v?.id;
 
 export default function GastosPage() {
   const [gastos, setGastos] = useState([]);
@@ -53,7 +56,8 @@ export default function GastosPage() {
       setGastos(gastosList.filter((g) => g.activo !== false));
       setViajes(activeTrips);
       if (activeTrips.length > 0) {
-        setSelectedViajeId((prev) => prev || String(activeTrips[0].id));
+        const firstId = getViajeId(activeTrips[0]);
+        setSelectedViajeId((prev) => prev || String(firstId));
       }
     } catch (err) {
       setErrorMsg(
@@ -69,18 +73,22 @@ export default function GastosPage() {
   }, [loadData]);
 
   const selectedTrip = useMemo(
-    () => viajes.find((v) => String(v.id) === String(selectedViajeId)) || null,
+    () =>
+      viajes.find((v) => String(getViajeId(v)) === String(selectedViajeId)) ||
+      null,
     [viajes, selectedViajeId]
   );
+
+  const selectedTripId = selectedTrip ? getViajeId(selectedTrip) : null;
 
   const isTripLocked = selectedTrip
     ? isViajeBloqueado(selectedTrip.estado)
     : false;
 
   const tripExpenses = useMemo(() => {
-    if (!selectedTrip) return [];
-    return gastos.filter((g) => Number(g.viaje) === Number(selectedTrip.id));
-  }, [gastos, selectedTrip]);
+    if (!selectedTripId) return [];
+    return gastos.filter((g) => Number(g.viaje) === Number(selectedTripId));
+  }, [gastos, selectedTripId]);
 
   const budgetSummary = useMemo(
     () => calculateBudgetSummary(selectedTrip, gastos),
@@ -89,7 +97,7 @@ export default function GastosPage() {
 
   const openCreate = () => {
     setForm({
-      viaje: selectedTrip ? String(selectedTrip.id) : '',
+      viaje: selectedTripId ? String(selectedTripId) : '',
       descripcion: '',
       categoria: 'alimentacion',
       monto: '',
@@ -110,7 +118,11 @@ export default function GastosPage() {
 
     setIsSaving(true);
     try {
-      const created = await gastosService.create(form);
+      const payload = {
+        ...form,
+        viaje: form.viaje || (selectedTripId ? String(selectedTripId) : ''),
+      };
+      const created = await gastosService.create(payload);
       setGastos((prev) => [created, ...prev]);
       setModalOpen(false);
     } catch (err) {
@@ -120,16 +132,19 @@ export default function GastosPage() {
     }
   };
 
-  const handleApproval = async (gastoId, nextState) => {
+  const handleApprove = async (gastoId) => {
     try {
-      const updated = await gastosService.updateApproval(gastoId, nextState);
+      const updated = await gastosService.updateApproval(gastoId, 'aprobado');
+      const updatedId = getGastoId(updated);
       setGastos((prev) =>
-        prev.map((item) => (item.id === updated.id ? updated : item))
+        prev.map((item) =>
+          getGastoId(item) === updatedId || getGastoId(item) === gastoId
+            ? updated
+            : item
+        )
       );
     } catch (err) {
-      setErrorMsg(
-        err.userMessage || 'No se pudo actualizar el estado de aprobación.'
-      );
+      setErrorMsg(err.userMessage || 'No se pudo aprobar el gasto.');
     }
   };
 
@@ -137,8 +152,9 @@ export default function GastosPage() {
     if (!deletingItem) return;
     setIsDeleting(true);
     try {
-      await gastosService.softDelete(deletingItem.id);
-      setGastos((prev) => prev.filter((g) => g.id !== deletingItem.id));
+      const targetId = getGastoId(deletingItem);
+      await gastosService.softDelete(targetId);
+      setGastos((prev) => prev.filter((g) => getGastoId(g) !== targetId));
       setDeletingItem(null);
     } catch (err) {
       setErrorMsg(err.userMessage || 'No se pudo eliminar el gasto.');
@@ -174,7 +190,6 @@ export default function GastosPage() {
           />
         )}
 
-        {/* Selector de viaje */}
         <div className="flex flex-col gap-3 rounded-3xl border border-slate-200/90 bg-white p-4 sm:flex-row sm:items-center sm:justify-between">
           <div className="flex flex-wrap items-center gap-3">
             <label
@@ -190,11 +205,14 @@ export default function GastosPage() {
               data-testid="gastos-viaje-select"
               className="rounded-xl border border-slate-200 bg-slate-50 px-3.5 py-2 text-sm text-slate-900 focus:border-indigo-500 focus:bg-white focus:outline-none"
             >
-              {viajes.map((v) => (
-                <option key={v.id} value={String(v.id)}>
-                  {v.nombre}
-                </option>
-              ))}
+              {viajes.map((v) => {
+                const tripId = getViajeId(v);
+                return (
+                  <option key={tripId} value={String(tripId)}>
+                    {v.nombre}
+                  </option>
+                );
+              })}
             </select>
             {selectedTrip && (
               <StatusBadge value={selectedTrip.estado} type="viaje" />
@@ -239,7 +257,6 @@ export default function GastosPage() {
           />
         ) : (
           <>
-            {/* Panel de métricas financieras */}
             <section className="grid grid-cols-1 gap-6 lg:grid-cols-3">
               <div className="rounded-3xl border border-slate-200/90 bg-white p-6 shadow-xs lg:col-span-2">
                 <div className="flex flex-wrap items-baseline justify-between gap-2">
@@ -318,7 +335,6 @@ export default function GastosPage() {
                 </div>
               </div>
 
-              {/* Desglose por categoría */}
               <div className="rounded-3xl border border-slate-200/90 bg-white p-6 shadow-xs">
                 <h2 className="text-base font-semibold text-slate-900">
                   Desglose por categoría
@@ -352,7 +368,6 @@ export default function GastosPage() {
               </div>
             </section>
 
-            {/* Tabla de gastos */}
             {tripExpenses.length === 0 ? (
               <EmptyState
                 icon={Wallet}
@@ -377,14 +392,15 @@ export default function GastosPage() {
                     </thead>
                     <tbody className="divide-y divide-slate-100">
                       {tripExpenses.map((gasto) => {
+                        const gastoId = getGastoId(gasto);
                         const catLabel =
                           GASTO_CATEGORIAS.find(
                             (c) => c.value === gasto.categoria
                           )?.label || gasto.categoria;
                         return (
                           <tr
-                            key={gasto.id}
-                            data-testid={`gasto-row-${gasto.id}`}
+                            key={gastoId}
+                            data-testid={`gasto-row-${gastoId}`}
                             className="hover:bg-slate-50/70"
                           >
                             <td className="px-6 py-4 font-medium text-slate-900">
@@ -412,38 +428,22 @@ export default function GastosPage() {
                             <td className="px-6 py-4">
                               <div className="flex justify-end gap-1.5">
                                 {gasto.estado_aprobacion === 'pendiente' && (
-                                  <>
-                                    <button
-                                      type="button"
-                                      onClick={() =>
-                                        handleApproval(gasto.id, 'aprobado')
-                                      }
-                                      title="Aprobar gasto"
-                                      aria-label={`Aprobar ${gasto.descripcion}`}
-                                      data-testid={`approve-gasto-${gasto.id}`}
-                                      className="inline-flex h-8 w-8 items-center justify-center rounded-lg border border-emerald-200 bg-emerald-50 text-emerald-700 hover:bg-emerald-100"
-                                    >
-                                      <Check className="h-4 w-4" />
-                                    </button>
-                                    <button
-                                      type="button"
-                                      onClick={() =>
-                                        handleApproval(gasto.id, 'rechazado')
-                                      }
-                                      title="Rechazar gasto"
-                                      aria-label={`Rechazar ${gasto.descripcion}`}
-                                      data-testid={`reject-gasto-${gasto.id}`}
-                                      className="inline-flex h-8 w-8 items-center justify-center rounded-lg border border-rose-200 bg-rose-50 text-rose-700 hover:bg-rose-100"
-                                    >
-                                      <X className="h-4 w-4" />
-                                    </button>
-                                  </>
+                                  <button
+                                    type="button"
+                                    onClick={() => handleApprove(gastoId)}
+                                    title="Aprobar gasto"
+                                    aria-label={`Aprobar ${gasto.descripcion}`}
+                                    data-testid={`approve-gasto-${gastoId}`}
+                                    className="inline-flex h-8 w-8 items-center justify-center rounded-lg border border-emerald-200 bg-emerald-50 text-emerald-700 hover:bg-emerald-100"
+                                  >
+                                    <Check className="h-4 w-4" />
+                                  </button>
                                 )}
                                 <button
                                   type="button"
                                   onClick={() => setDeletingItem(gasto)}
                                   aria-label={`Eliminar ${gasto.descripcion}`}
-                                  data-testid={`delete-gasto-${gasto.id}`}
+                                  data-testid={`delete-gasto-${gastoId}`}
                                   className="inline-flex h-8 w-8 items-center justify-center rounded-lg border border-slate-200 text-slate-600 hover:border-rose-200 hover:bg-rose-50 hover:text-rose-600"
                                 >
                                   <Trash2 className="h-3.5 w-3.5" />
