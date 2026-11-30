@@ -119,11 +119,23 @@ export const validateDestinoForm = ({ viaje, nombre, latitud, longitud }) => {
   const lat = Number(latStr);
   const lng = Number(lngStr);
 
-  if (!latStr || !REGEX.COORDINATE.test(latStr) || Number.isNaN(lat) || lat < -90 || lat > 90) {
+  if (
+    !latStr ||
+    !REGEX.COORDINATE.test(latStr) ||
+    Number.isNaN(lat) ||
+    lat < -90 ||
+    lat > 90
+  ) {
     errors.latitud = 'La latitud debe estar entre -90 y 90.';
   }
 
-  if (!lngStr || !REGEX.COORDINATE.test(lngStr) || Number.isNaN(lng) || lng < -180 || lng > 180) {
+  if (
+    !lngStr ||
+    !REGEX.COORDINATE.test(lngStr) ||
+    Number.isNaN(lng) ||
+    lng < -180 ||
+    lng > 180
+  ) {
     errors.longitud = 'La longitud debe estar entre -180 y 180.';
   }
 
@@ -226,13 +238,10 @@ export const validateSitioCulturalForm = ({ viaje, nombre, tipo }) => {
   return errors;
 };
 
-export const validateNotaForm = ({ viaje, titulo, contenido }) => {
+export const validateNotaForm = ({ viaje, contenido }) => {
   const errors = {};
   if (!viaje) {
     errors.viaje = 'Selecciona un viaje.';
-  }
-  if (!titulo || titulo.trim().length < 2) {
-    errors.titulo = 'Ingresa un título para la nota.';
   }
   if (!contenido || contenido.trim().length < 2) {
     errors.contenido = 'Ingresa el contenido de la nota.';

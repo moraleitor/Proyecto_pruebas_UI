@@ -17,6 +17,9 @@ import notasService from '../../services/notasService';
 import viajesService from '../../services/viajesService';
 import { validateNotaForm } from '../../utils/validators';
 
+const getNotaId = (n) => n?.id_nota ?? n?.id;
+const getViajeId = (v) => v?.id_viaje ?? v?.id;
+
 export default function NotasPage() {
   const [notas, setNotas] = useState([]);
   const [viajes, setViajes] = useState([]);
@@ -29,7 +32,6 @@ export default function NotasPage() {
   const [editing, setEditing] = useState(null);
   const [form, setForm] = useState({
     viaje: '',
-    titulo: '',
     contenido: '',
     es_pendiente: true,
     completada: false,
@@ -62,7 +64,7 @@ export default function NotasPage() {
 
   const viajeMap = useMemo(() => {
     const map = new Map();
-    viajes.forEach((v) => map.set(Number(v.id), v));
+    viajes.forEach((v) => map.set(Number(getViajeId(v)), v));
     return map;
   }, [viajes]);
 
@@ -85,14 +87,14 @@ export default function NotasPage() {
 
   const openCreate = () => {
     setEditing(null);
+    const firstTripId = viajes[0] ? getViajeId(viajes[0]) : '';
     setForm({
       viaje:
         selectedViajeId !== 'todos'
           ? selectedViajeId
-          : viajes[0]?.id
-            ? String(viajes[0].id)
+          : firstTripId
+            ? String(firstTripId)
             : '',
-      titulo: '',
       contenido: '',
       es_pendiente: true,
       completada: false,
@@ -102,13 +104,15 @@ export default function NotasPage() {
   };
 
   const openEdit = (nota) => {
-    setEditing(nota);
+    const currentId = getNotaId(nota);
+    const latestNota =
+      notas.find((item) => getNotaId(item) === currentId) || nota;
+    setEditing(latestNota);
     setForm({
-      viaje: String(nota.viaje),
-      titulo: nota.titulo,
-      contenido: nota.contenido,
-      es_pendiente: Boolean(nota.es_pendiente),
-      completada: Boolean(nota.completada),
+      viaje: latestNota.viaje != null ? String(latestNota.viaje) : '',
+      contenido: latestNota.contenido || '',
+      es_pendiente: Boolean(latestNota.es_pendiente),
+      completada: Boolean(latestNota.completada),
     });
     setFieldErrors({});
     setModalOpen(true);
@@ -116,13 +120,19 @@ export default function NotasPage() {
 
   const handleToggleCompleted = async (nota) => {
     if (!nota.es_pendiente) return;
+    const notaId = getNotaId(nota);
     try {
       const updated = await notasService.toggleCompleted(
-        nota.id,
+        notaId,
         !nota.completada
       );
+      const updatedId = getNotaId(updated);
       setNotas((prev) =>
-        prev.map((item) => (item.id === updated.id ? updated : item))
+        prev.map((item) =>
+          getNotaId(item) === updatedId || getNotaId(item) === notaId
+            ? { ...item, ...updated }
+            : item
+        )
       );
     } catch (err) {
       setErrorMsg(
@@ -141,16 +151,35 @@ export default function NotasPage() {
 
     setIsSaving(true);
     try {
-      if (editing?.id) {
-        const updated = await notasService.update(editing.id, form);
+      const payload = {
+        viaje: form.viaje,
+        contenido: form.contenido.trim(),
+        es_pendiente: Boolean(form.es_pendiente),
+        completada: form.es_pendiente ? Boolean(form.completada) : false,
+      };
+
+      const editingId = getNotaId(editing);
+      if (editingId) {
+        const updated = await notasService.update(editingId, payload);
+        const updatedId = getNotaId(updated);
+        const merged = {
+          ...editing,
+          ...updated,
+          contenido: updated?.contenido ?? payload.contenido,
+        };
         setNotas((prev) =>
-          prev.map((item) => (item.id === updated.id ? updated : item))
+          prev.map((item) =>
+            getNotaId(item) === updatedId || getNotaId(item) === editingId
+              ? merged
+              : item
+          )
         );
       } else {
-        const created = await notasService.create(form);
+        const created = await notasService.create(payload);
         setNotas((prev) => [created, ...prev]);
       }
       setModalOpen(false);
+      setEditing(null);
     } catch (err) {
       setErrorMsg(err.userMessage || 'No se pudo guardar la nota.');
     } finally {
@@ -162,8 +191,9 @@ export default function NotasPage() {
     if (!deletingItem) return;
     setIsDeleting(true);
     try {
-      await notasService.softDelete(deletingItem.id);
-      setNotas((prev) => prev.filter((n) => n.id !== deletingItem.id));
+      const targetId = getNotaId(deletingItem);
+      await notasService.softDelete(targetId);
+      setNotas((prev) => prev.filter((n) => getNotaId(n) !== targetId));
       setDeletingItem(null);
     } catch (err) {
       setErrorMsg(err.userMessage || 'No se pudo eliminar la nota.');
@@ -236,11 +266,14 @@ export default function NotasPage() {
             className="rounded-xl border border-slate-200 bg-slate-50 px-3.5 py-2 text-sm text-slate-900 focus:border-indigo-500 focus:bg-white focus:outline-none"
           >
             <option value="todos">Todos los viajes</option>
-            {viajes.map((v) => (
-              <option key={v.id} value={String(v.id)}>
-                {v.nombre}
-              </option>
-            ))}
+            {viajes.map((v) => {
+              const tripId = getViajeId(v);
+              return (
+                <option key={tripId} value={String(tripId)}>
+                  {v.nombre}
+                </option>
+              );
+            })}
           </select>
         </div>
 
@@ -257,11 +290,12 @@ export default function NotasPage() {
         ) : (
           <div className="divide-y divide-slate-100 rounded-3xl border border-slate-200/90 bg-white shadow-xs">
             {filteredNotas.map((nota) => {
+              const notaId = getNotaId(nota);
               const trip = viajeMap.get(Number(nota.viaje));
               return (
                 <div
-                  key={nota.id}
-                  data-testid={`nota-row-${nota.id}`}
+                  key={notaId}
+                  data-testid={`nota-row-${notaId}`}
                   className="flex items-start justify-between gap-4 p-5"
                 >
                   <div className="flex min-w-0 flex-1 items-start gap-3.5">
@@ -271,10 +305,10 @@ export default function NotasPage() {
                         onClick={() => handleToggleCompleted(nota)}
                         aria-label={
                           nota.completada
-                            ? `Desmarcar ${nota.titulo}`
-                            : `Completar ${nota.titulo}`
+                            ? `Desmarcar ${nota.contenido}`
+                            : `Completar ${nota.contenido}`
                         }
-                        data-testid={`toggle-nota-${nota.id}`}
+                        data-testid={`toggle-nota-${notaId}`}
                         className={`mt-0.5 rounded-lg p-1 transition-colors ${
                           nota.completada
                             ? 'text-emerald-600 hover:bg-emerald-50'
@@ -309,16 +343,13 @@ export default function NotasPage() {
                         </span>
                       </div>
 
-                      <h3
-                        className={`mt-1 text-base font-semibold ${
+                      <p
+                        className={`mt-1 text-sm font-medium ${
                           nota.es_pendiente && nota.completada
                             ? 'text-slate-400 line-through'
                             : 'text-slate-900'
                         }`}
                       >
-                        {nota.titulo}
-                      </h3>
-                      <p className="mt-1 text-sm text-slate-600">
                         {nota.contenido}
                       </p>
                     </div>
@@ -328,7 +359,7 @@ export default function NotasPage() {
                     <button
                       type="button"
                       onClick={() => openEdit(nota)}
-                      aria-label={`Editar ${nota.titulo}`}
+                      aria-label={`Editar ${nota.contenido}`}
                       className="inline-flex h-8 w-8 items-center justify-center rounded-lg border border-slate-200 text-slate-600 hover:bg-slate-50 hover:text-indigo-600"
                     >
                       <Edit3 className="h-3.5 w-3.5" />
@@ -336,8 +367,8 @@ export default function NotasPage() {
                     <button
                       type="button"
                       onClick={() => setDeletingItem(nota)}
-                      aria-label={`Eliminar ${nota.titulo}`}
-                      data-testid={`delete-nota-${nota.id}`}
+                      aria-label={`Eliminar ${nota.contenido}`}
+                      data-testid={`delete-nota-${notaId}`}
                       className="inline-flex h-8 w-8 items-center justify-center rounded-lg border border-slate-200 text-slate-600 hover:border-rose-200 hover:bg-rose-50 hover:text-rose-600"
                     >
                       <Trash2 className="h-3.5 w-3.5" />
@@ -352,7 +383,10 @@ export default function NotasPage() {
 
       <Modal
         isOpen={modalOpen}
-        onClose={() => setModalOpen(false)}
+        onClose={() => {
+          setModalOpen(false);
+          setEditing(null);
+        }}
         title={editing ? 'Editar nota' : 'Nueva nota o pendiente'}
         testId="nota-form-modal"
       >
@@ -374,11 +408,14 @@ export default function NotasPage() {
               className="w-full rounded-2xl border border-slate-200 bg-slate-50/70 px-4 py-2.5 text-sm text-slate-900 focus:border-indigo-500 focus:bg-white focus:outline-none"
             >
               <option value="">Selecciona un viaje</option>
-              {viajes.map((v) => (
-                <option key={v.id} value={String(v.id)}>
-                  {v.nombre}
-                </option>
-              ))}
+              {viajes.map((v) => {
+                const tripId = getViajeId(v);
+                return (
+                  <option key={tripId} value={String(tripId)}>
+                    {v.nombre}
+                  </option>
+                );
+              })}
             </select>
             {fieldErrors.viaje && (
               <p role="alert" className="mt-1 text-xs font-medium text-rose-600">
@@ -389,36 +426,10 @@ export default function NotasPage() {
 
           <div>
             <label
-              htmlFor="nota-titulo"
-              className="mb-1.5 block text-sm font-medium text-slate-700"
-            >
-              Título
-            </label>
-            <input
-              id="nota-titulo"
-              type="text"
-              value={form.titulo}
-              onChange={(e) => {
-                setForm((p) => ({ ...p, titulo: e.target.value }));
-                setFieldErrors((p) => ({ ...p, titulo: '' }));
-              }}
-              placeholder="Ej. Renovar seguro de viaje"
-              data-testid="nota-titulo-input"
-              className="w-full rounded-2xl border border-slate-200 bg-slate-50/70 px-4 py-2.5 text-sm text-slate-900 focus:border-indigo-500 focus:bg-white focus:outline-none"
-            />
-            {fieldErrors.titulo && (
-              <p role="alert" className="mt-1 text-xs font-medium text-rose-600">
-                {fieldErrors.titulo}
-              </p>
-            )}
-          </div>
-
-          <div>
-            <label
               htmlFor="nota-contenido"
               className="mb-1.5 block text-sm font-medium text-slate-700"
             >
-              Contenido
+              Contenido o recordatorio
             </label>
             <textarea
               id="nota-contenido"
@@ -428,7 +439,7 @@ export default function NotasPage() {
                 setForm((p) => ({ ...p, contenido: e.target.value }));
                 setFieldErrors((p) => ({ ...p, contenido: '' }));
               }}
-              placeholder="Detalles o pasos a seguir..."
+              placeholder="Ej. Confirmar seguro médico, llevar bloqueador solar y copia de reservas..."
               data-testid="nota-contenido-input"
               className="w-full rounded-2xl border border-slate-200 bg-slate-50/70 px-4 py-2.5 text-sm text-slate-900 focus:border-indigo-500 focus:bg-white focus:outline-none"
             />
@@ -458,7 +469,10 @@ export default function NotasPage() {
           <div className="flex justify-end gap-3 border-t border-slate-100 pt-4">
             <button
               type="button"
-              onClick={() => setModalOpen(false)}
+              onClick={() => {
+                setModalOpen(false);
+                setEditing(null);
+              }}
               className="rounded-xl border border-slate-200 px-4 py-2.5 text-sm font-medium text-slate-700 hover:bg-slate-50"
             >
               Cancelar
@@ -480,7 +494,7 @@ export default function NotasPage() {
         onClose={() => setDeletingItem(null)}
         onConfirm={handleConfirmDelete}
         title="Eliminar nota"
-        description={`¿Deseas archivar "${deletingItem?.titulo}" mediante borrado lógico?`}
+        description={`¿Deseas archivar "${deletingItem?.contenido || 'esta nota'}" mediante borrado lógico?`}
         confirmLabel="Eliminar nota"
         isLoading={isDeleting}
       />
