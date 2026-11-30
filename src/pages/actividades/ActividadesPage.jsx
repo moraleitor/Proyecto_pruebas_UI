@@ -13,6 +13,9 @@ import { isViajeBloqueado } from '../../utils/constants';
 import { formatDate } from '../../utils/formatters';
 import { validateActividadForm } from '../../utils/validators';
 
+const getActividadId = (item) => item?.id_actividad ?? item?.id;
+const getViajeId = (item) => item?.id_viaje ?? item?.id;
+
 export default function ActividadesPage() {
   const [actividades, setActividades] = useState([]);
   const [viajes, setViajes] = useState([]);
@@ -59,7 +62,7 @@ export default function ActividadesPage() {
 
   const viajeMap = useMemo(() => {
     const map = new Map();
-    viajes.forEach((v) => map.set(Number(v.id), v));
+    viajes.forEach((v) => map.set(Number(getViajeId(v)), v));
     return map;
   }, [viajes]);
 
@@ -91,9 +94,10 @@ export default function ActividadesPage() {
   const openCreate = () => {
     const defaultTrip =
       selectedTrip && !isSelectedTripLocked ? selectedTrip : unlockedTrips[0];
+    const defaultTripId = defaultTrip ? getViajeId(defaultTrip) : '';
     setEditing(null);
     setForm({
-      viaje: defaultTrip ? String(defaultTrip.id) : '',
+      viaje: defaultTripId ? String(defaultTripId) : '',
       nombre: '',
       descripcion: '',
       fecha: defaultTrip?.fecha_inicio || '',
@@ -107,10 +111,10 @@ export default function ActividadesPage() {
     setEditing(act);
     setForm({
       viaje: String(act.viaje),
-      nombre: act.nombre,
+      nombre: act.nombre || '',
       descripcion: act.descripcion || '',
-      fecha: act.fecha,
-      hora: act.hora,
+      fecha: act.fecha || '',
+      hora: act.hora || '09:00',
     });
     setFieldErrors({});
     setModalOpen(true);
@@ -127,10 +131,16 @@ export default function ActividadesPage() {
 
     setIsSaving(true);
     try {
-      if (editing?.id) {
-        const updated = await actividadesService.update(editing.id, form);
+      const editingId = getActividadId(editing);
+      if (editingId) {
+        const updated = await actividadesService.update(editingId, form);
+        const updatedId = getActividadId(updated);
         setActividades((prev) =>
-          prev.map((item) => (item.id === updated.id ? updated : item))
+          prev.map((item) =>
+            getActividadId(item) === updatedId || getActividadId(item) === editingId
+              ? updated
+              : item
+          )
         );
       } else {
         const created = await actividadesService.create(form);
@@ -148,8 +158,11 @@ export default function ActividadesPage() {
     if (!deletingItem) return;
     setIsDeleting(true);
     try {
-      await actividadesService.softDelete(deletingItem.id);
-      setActividades((prev) => prev.filter((a) => a.id !== deletingItem.id));
+      const targetId = getActividadId(deletingItem);
+      await actividadesService.softDelete(targetId);
+      setActividades((prev) =>
+        prev.filter((a) => getActividadId(a) !== targetId)
+      );
       setDeletingItem(null);
     } catch (err) {
       setErrorMsg(err.userMessage || 'No se pudo eliminar la actividad.');
@@ -213,11 +226,14 @@ export default function ActividadesPage() {
               className="rounded-xl border border-slate-200 bg-slate-50 px-3.5 py-2 text-sm text-slate-900 focus:border-indigo-500 focus:bg-white focus:outline-none"
             >
               <option value="todos">Todos los viajes</option>
-              {viajes.map((v) => (
-                <option key={v.id} value={String(v.id)}>
-                  {v.nombre}
-                </option>
-              ))}
+              {viajes.map((v) => {
+                const tripId = getViajeId(v);
+                return (
+                  <option key={tripId} value={String(tripId)}>
+                    {v.nombre}
+                  </option>
+                );
+              })}
             </select>
             {selectedTrip && <StatusBadge value={selectedTrip.estado} type="viaje" />}
           </div>
@@ -248,12 +264,13 @@ export default function ActividadesPage() {
         ) : (
           <div className="divide-y divide-slate-100 rounded-3xl border border-slate-200/90 bg-white shadow-xs">
             {filteredActividades.map((act) => {
+              const actId = getActividadId(act);
               const trip = viajeMap.get(Number(act.viaje));
               const locked = trip ? isViajeBloqueado(trip.estado) : false;
               return (
                 <div
-                  key={act.id}
-                  data-testid={`actividad-row-${act.id}`}
+                  key={actId}
+                  data-testid={`actividad-row-${actId}`}
                   className="flex flex-col justify-between gap-4 p-5 sm:flex-row sm:items-center"
                 >
                   <div className="min-w-0 flex-1">
@@ -289,7 +306,7 @@ export default function ActividadesPage() {
                         type="button"
                         onClick={() => openEdit(act)}
                         aria-label={`Editar ${act.nombre}`}
-                        data-testid={`edit-actividad-${act.id}`}
+                        data-testid={`edit-actividad-${actId}`}
                         className="inline-flex h-9 w-9 items-center justify-center rounded-xl border border-slate-200 text-slate-600 hover:bg-slate-50 hover:text-indigo-600"
                       >
                         <Edit3 className="h-4 w-4" />
@@ -299,7 +316,7 @@ export default function ActividadesPage() {
                       type="button"
                       onClick={() => setDeletingItem(act)}
                       aria-label={`Eliminar ${act.nombre}`}
-                      data-testid={`delete-actividad-${act.id}`}
+                      data-testid={`delete-actividad-${actId}`}
                       className="inline-flex h-9 w-9 items-center justify-center rounded-xl border border-slate-200 text-slate-600 hover:border-rose-200 hover:bg-rose-50 hover:text-rose-600"
                     >
                       <Trash2 className="h-4 w-4" />
@@ -343,11 +360,14 @@ export default function ActividadesPage() {
               className="w-full rounded-2xl border border-slate-200 bg-slate-50/70 px-4 py-2.5 text-sm text-slate-900 focus:border-indigo-500 focus:bg-white focus:outline-none disabled:opacity-60"
             >
               <option value="">Selecciona un viaje activo</option>
-              {unlockedTrips.map((v) => (
-                <option key={v.id} value={String(v.id)}>
-                  {v.nombre}
-                </option>
-              ))}
+              {unlockedTrips.map((v) => {
+                const tripId = getViajeId(v);
+                return (
+                  <option key={tripId} value={String(tripId)}>
+                    {v.nombre}
+                  </option>
+                );
+              })}
             </select>
             {fieldErrors.viaje && (
               <p role="alert" className="mt-1 text-xs font-medium text-rose-600">
