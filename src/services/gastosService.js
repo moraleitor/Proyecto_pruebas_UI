@@ -43,9 +43,10 @@ const gastosService = {
     return normalizeGasto(data);
   },
 
+  // Aprueba o rechaza un gasto pendiente: el back lo decide en POST /gastos/<id>/decision/
   async updateApproval(id, estado_aprobacion) {
-    const { data } = await httpClient.patch(`${ENDPOINT}${id}/`, {
-      estado_aprobacion,
+    const { data } = await httpClient.post(`${ENDPOINT}${id}/decision/`, {
+      decision: estado_aprobacion,
     });
     return normalizeGasto(data);
   },

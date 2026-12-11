@@ -656,6 +656,37 @@ export async function localRestAdapter(config) {
   const idParam = segments[1] ? Number(segments[1]) : null;
   let items = readCollection(storageKey);
 
+  // POST /gastos/<id>/decision/ -> aprobar o rechazar un gasto pendiente (igual que el back)
+  if (resource === 'gastos' && idParam && segments[2] === 'decision') {
+    if (method !== 'post') {
+      return rejectResponse(config, 405, 'Método no permitido.');
+    }
+    const index = items.findIndex(
+      (item) =>
+        Number(item.id) === idParam && Number(item.usuario) === currentUserId
+    );
+    if (index === -1) {
+      return rejectResponse(config, 404, 'Gasto no encontrado.');
+    }
+    if (!['aprobado', 'rechazado'].includes(body.decision)) {
+      return rejectResponse(
+        config,
+        400,
+        'La decisión debe ser aprobado o rechazado.'
+      );
+    }
+    if (items[index].estado_aprobacion !== 'pendiente') {
+      return rejectResponse(
+        config,
+        400,
+        'Solo se puede decidir sobre gastos pendientes.'
+      );
+    }
+    items[index] = { ...items[index], estado_aprobacion: body.decision };
+    writeCollection(storageKey, items);
+    return buildResponse(config, 200, items[index]);
+  }
+
   // GET list (aislado por usuario autenticado y solo registros activos)
   if (method === 'get' && !idParam) {
     let result = items.filter(
