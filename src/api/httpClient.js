@@ -18,10 +18,20 @@ const httpClient = axios.create({
   adapter: API_BASE_URL ? undefined : localRestAdapter,
 });
 
+// Rutas públicas: no necesitan sesión, así que nunca se les manda el token guardado
+// (un token vencido haría que el back rechace el registro o el login).
+const PUBLIC_PATHS = [
+  '/usuarios/login',
+  '/usuarios/registro',
+  '/usuarios/token/refresh',
+];
+
 httpClient.interceptors.request.use(
   (config) => {
+    const url = config.url || '';
+    const isPublic = PUBLIC_PATHS.some((path) => url.includes(path));
     const token = localStorage.getItem(TOKEN_STORAGE_KEY);
-    if (token) {
+    if (token && !isPublic) {
       config.headers = config.headers || {};
       config.headers.Authorization = `Bearer ${token}`;
     }
