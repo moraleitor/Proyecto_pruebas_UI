@@ -5,7 +5,12 @@ export const TOKEN_STORAGE_KEY = 'travelmate_token';
 export const REFRESH_TOKEN_STORAGE_KEY = 'travelmate_refresh_token';
 export const USER_STORAGE_KEY = 'travelmate_user';
 
-const RAW_API_URL = import.meta.env.VITE_API_URL?.trim();
+// Dirección del back. Si VITE_API_URL no está definida, en desarrollo se usa el back local
+// (http://localhost:8000). Para usar la API falsa local se define VITE_API_URL vacía.
+const RAW_API_URL = (
+  import.meta.env.VITE_API_URL ??
+  (import.meta.env.DEV ? 'http://localhost:8000' : '')
+).trim();
 const API_BASE_URL = RAW_API_URL ? RAW_API_URL.replace(/\/+$/, '') : '';
 
 const httpClient = axios.create({

@@ -7,7 +7,8 @@ Aplicación web frontend para organizar viajes, destinos, actividades, gastos co
 1. Instalar dependencias:
    `npm install`
 2. Configurar variables de entorno en `.env` (basado en `.env.example`), por ejemplo:
-   `VITE_API_URL=http://127.0.0.1:8000`
+   `VITE_API_URL=http://localhost:8000`
+   (si no existe `.env`, en desarrollo se usa `http://localhost:8000` por defecto; después de cambiar el `.env` hay que reiniciar `npm run dev`)
 3. Iniciar servidor de desarrollo:
    `npm run dev`
 4. Compilar para producción:
