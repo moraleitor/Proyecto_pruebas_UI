@@ -13,3 +13,19 @@ Aplicación web frontend para organizar viajes, destinos, actividades, gastos co
    `npm run dev`
 4. Compilar para producción:
    `npm run build`
+
+## Pruebas funcionales (Selenium)
+
+Las pruebas funcionales abren un navegador real, usan el front y llaman al back de verdad.
+Están en `tests/functional/` y son 22 casos: autenticación, viajes y el resto de módulos
+(destinos, actividades, gastos con aprobación, sitios culturales y notas).
+
+Para correrlas:
+
+1. Enciende el back (`python manage.py runserver`) y el front (`npm run dev`).
+2. Ejecuta `npm run test:funcional`.
+
+Opciones (variables de entorno): `FRONT_URL` (por defecto `http://localhost:3000`),
+`BACK_URL` (por defecto `http://localhost:8000`) y `HEADLESS=false` para ver el navegador.
+Necesitan Google Chrome instalado; Selenium descarga el driver solo.
+Los resultados están en `docs/pruebas/pruebas_funcionales_selenium.md`.
