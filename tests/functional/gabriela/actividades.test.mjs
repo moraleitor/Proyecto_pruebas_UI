@@ -850,4 +850,185 @@ describe('Actividades - Gabriela (Selenium)', () => {
 
   });
 
+
+  /**
+   * PF-G28
+   *
+   * Verifica la privacidad de las actividades
+   * entre dos usuarios independientes.
+   *
+   * Comprueba que un usuario no pueda consultar,
+   * modificar ni eliminar actividades ajenas.
+   */
+  it('PF-G28 protege las actividades de otros usuarios', async () => {
+
+    // Preparar el escenario del propietario A.
+    const escenarioA = await prepararEscenario('g28a');
+
+    // Crear una actividad privada del usuario A.
+    const respuestaA = await api(
+      'POST',
+      '/actividades/',
+      {
+        viaje: escenarioA.viaje.id_viaje,
+        nombre: 'Actividad privada usuario A',
+        fecha: '2026-12-15',
+        hora: '09:00:00',
+        descripcion: 'Informacion privada del usuario A',
+      },
+      escenarioA.usuario.token
+    );
+
+    assert.equal(respuestaA.status, 201);
+
+    const actividadA = respuestaA.datos;
+
+    // Preparar un segundo usuario independiente.
+    // Este escenario debe dejar iniciada la sesion B.
+    const escenarioB = await prepararEscenario('g28b');
+
+    // Crear una actividad propia del usuario B.
+    const respuestaB = await api(
+      'POST',
+      '/actividades/',
+      {
+        viaje: escenarioB.viaje.id_viaje,
+        nombre: 'Actividad privada usuario B',
+        fecha: '2026-12-16',
+        hora: '11:00:00',
+        descripcion: 'Informacion privada del usuario B',
+      },
+      escenarioB.usuario.token
+    );
+
+    assert.equal(respuestaB.status, 201);
+
+    const actividadB = respuestaB.datos;
+
+    // Los registros deben ser independientes.
+    assert.notEqual(
+      actividadA.id_actividad,
+      actividadB.id_actividad
+    );
+
+    assert.notEqual(
+      escenarioA.viaje.id_viaje,
+      escenarioB.viaje.id_viaje
+    );
+
+    // Abrir actividades con la sesion del usuario B.
+    await irA(driver, '/actividades');
+
+    // Confirmar que la actividad propia es visible.
+    const filaPropia = await esperar(
+      driver,
+      `actividad-row-${actividadB.id_actividad}`
+    );
+
+    assert.ok(
+      (await filaPropia.getText()).includes(
+        'Actividad privada usuario B'
+      )
+    );
+
+    // Comprobar que la actividad ajena no aparece.
+    const filasAjenas = await driver.findElements(
+      css(`actividad-row-${actividadA.id_actividad}`)
+    );
+
+    assert.equal(
+      filasAjenas.length,
+      0,
+      'La interfaz muestra una actividad ajena'
+    );
+
+    // Consultar el listado usando el token B.
+    const listadoB = await consultarActividades(
+      escenarioB.usuario.token
+    );
+
+    assert.equal(listadoB.length, 1);
+
+    assert.equal(
+      listadoB[0].id_actividad,
+      actividadB.id_actividad
+    );
+
+    // Intentar consultar directamente la actividad A.
+    const consultaAjena = await api(
+      'GET',
+      `/actividades/${actividadA.id_actividad}/`,
+      null,
+      escenarioB.usuario.token
+    );
+
+    assert.equal(consultaAjena.status, 404);
+
+    // Intentar modificar la actividad ajena.
+    const edicionAjena = await api(
+      'PATCH',
+      `/actividades/${actividadA.id_actividad}/`,
+      {
+        nombre: 'Modificacion no autorizada',
+      },
+      escenarioB.usuario.token
+    );
+
+    assert.equal(edicionAjena.status, 404);
+
+    // Intentar eliminar la actividad ajena.
+    const borradoAjeno = await api(
+      'DELETE',
+      `/actividades/${actividadA.id_actividad}/`,
+      null,
+      escenarioB.usuario.token
+    );
+
+    assert.equal(borradoAjeno.status, 404);
+
+    // Verificar que el propietario original
+    // conserva el acceso a su actividad.
+    const verificacionA = await api(
+      'GET',
+      `/actividades/${actividadA.id_actividad}/`,
+      null,
+      escenarioA.usuario.token
+    );
+
+    assert.equal(verificacionA.status, 200);
+
+    assert.equal(
+      verificacionA.datos.nombre,
+      'Actividad privada usuario A'
+    );
+
+    assert.equal(
+      verificacionA.datos.fecha,
+      '2026-12-15'
+    );
+
+    assert.equal(
+      verificacionA.datos.activo,
+      true
+    );
+
+    assert.equal(
+      Number(verificacionA.datos.viaje),
+      Number(escenarioA.viaje.id_viaje)
+    );
+
+    // Verificar el listado del propietario A.
+    const listadoA = await consultarActividades(
+      escenarioA.usuario.token
+    );
+
+    assert.equal(listadoA.length, 1);
+
+    assert.equal(
+      listadoA[0].id_actividad,
+      actividadA.id_actividad
+    );
+
+  });
+
 });
