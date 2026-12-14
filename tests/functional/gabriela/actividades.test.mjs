@@ -343,4 +343,162 @@ describe('Actividades - Gabriela (Selenium)', () => {
 
   });
 
+
+  /**
+   * PF-G25
+   *
+   * Comprueba que las fechas inicial y final
+   * del viaje sean limites permitidos para
+   * registrar actividades desde la interfaz.
+   *
+   * Verifica tambien su persistencia mediante
+   * consultas directas a la API REST.
+   */
+  it('PF-G25 permite actividades en las fechas limite del viaje', async () => {
+
+    const { usuario, viaje } = await prepararEscenario(
+      'g25'
+    );
+
+    const casos = [
+      {
+        nombre: 'Actividad de bienvenida',
+        fecha: '2026-12-10',
+        hora: '09:00',
+      },
+      {
+        nombre: 'Actividad de despedida',
+        fecha: '2026-12-20',
+        hora: '15:30',
+      },
+    ];
+
+    // Verificar que el escenario sea independiente.
+    const antes = await consultarActividades(
+      usuario.token
+    );
+
+    assert.equal(
+      antes.length,
+      0,
+      'El usuario no debe tener actividades previas'
+    );
+
+    const idsCreados = [];
+
+    for (const caso of casos) {
+
+      // Completar el formulario desde la interfaz.
+      await completarFormulario(
+        viaje.id_viaje,
+        caso.nombre,
+        caso.fecha,
+        caso.hora
+      );
+
+      // Verificar el valor escrito en el formulario.
+      const campoFecha = await esperar(
+        driver,
+        'actividad-fecha-input'
+      );
+
+      assert.equal(
+        await campoFecha.getAttribute('value'),
+        caso.fecha
+      );
+
+      // Registrar la actividad.
+      await clic(
+        driver,
+        'actividad-form-submit'
+      );
+
+      let actividadCreada;
+
+      // Esperar a que la actividad exista en el backend.
+      await driver.wait(async () => {
+
+        const actividades = await consultarActividades(
+          usuario.token
+        );
+
+        actividadCreada = actividades.find(
+          (actividad) =>
+            actividad.nombre === caso.nombre &&
+            Number(actividad.viaje) === Number(viaje.id_viaje)
+        );
+
+        return Boolean(actividadCreada);
+
+      }, ESPERA, `No se registro ${caso.nombre}`);
+
+      // Verificar los datos persistidos.
+      assert.equal(
+        actividadCreada.nombre,
+        caso.nombre
+      );
+
+      assert.equal(
+        actividadCreada.fecha,
+        caso.fecha
+      );
+
+      assert.equal(
+        String(actividadCreada.hora).slice(0, 5),
+        caso.hora
+      );
+
+      assert.equal(
+        Number(actividadCreada.viaje),
+        Number(viaje.id_viaje)
+      );
+
+      assert.equal(
+        actividadCreada.activo,
+        true
+      );
+
+      idsCreados.push(
+        actividadCreada.id_actividad
+      );
+
+      // Comprobar que la actividad aparezca
+      // en el listado de la interfaz.
+      const fila = await esperar(
+        driver,
+        `actividad-row-${actividadCreada.id_actividad}`
+      );
+
+      assert.ok(
+        (await fila.getText()).includes(caso.nombre),
+        'La actividad no aparece en la interfaz'
+      );
+
+    }
+
+    // Las actividades deben ser registros diferentes.
+    assert.equal(
+      new Set(idsCreados).size,
+      2
+    );
+
+    // Verificar la cantidad final de actividades.
+    const despues = await consultarActividades(
+      usuario.token
+    );
+
+    assert.equal(
+      despues.length,
+      2,
+      'Deben existir exactamente dos actividades'
+    );
+
+    assert.ok(
+      despues.every((actividad) =>
+        Number(actividad.viaje) === Number(viaje.id_viaje)
+      )
+    );
+
+  });
+
 });
