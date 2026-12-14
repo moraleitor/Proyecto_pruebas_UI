@@ -187,10 +187,10 @@ describe('Actividades - Gabriela (Selenium)', () => {
     );
 
     }
-    
 
 
-  
+
+
 
 
   /**
