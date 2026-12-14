@@ -32,6 +32,7 @@ import {
   api,
   ESPERA,
   By,
+  css,
 } from '../helpers.mjs';
 
 
@@ -497,6 +498,354 @@ describe('Actividades - Gabriela (Selenium)', () => {
       despues.every((actividad) =>
         Number(actividad.viaje) === Number(viaje.id_viaje)
       )
+    );
+
+  });
+
+
+  /**
+   * PF-G26
+   *
+   * Comprueba que una actividad existente pueda
+   * editarse desde la interfaz de TravelMate.
+   *
+   * Verifica que se mantengan el identificador,
+   * el viaje asociado y el estado activo.
+   */
+  it('PF-G26 permite editar una actividad existente', async () => {
+
+    // Preparar un usuario y un viaje independientes.
+    const { usuario, viaje } = await prepararEscenario(
+      'g26'
+    );
+
+    // Crear la actividad inicial mediante la API.
+    const creacion = await api(
+      'POST',
+      '/actividades/',
+      {
+        viaje: viaje.id_viaje,
+        nombre: 'Tour original',
+        fecha: '2026-12-12',
+        hora: '09:00:00',
+        descripcion: 'Recorrido inicial',
+      },
+      usuario.token
+    );
+
+    assert.equal(
+      creacion.status,
+      201,
+      JSON.stringify(creacion.datos)
+    );
+
+    const original = creacion.datos;
+    const idActividad = original.id_actividad;
+
+    // Comprobar que existe un solo registro.
+    const antes = await consultarActividades(
+      usuario.token
+    );
+
+    assert.equal(antes.length, 1);
+
+    // Abrir la pagina de actividades.
+    await irA(driver, '/actividades');
+
+    await esperar(
+      driver,
+      `actividad-row-${idActividad}`
+    );
+
+    // Abrir el formulario de edicion.
+    await clic(
+      driver,
+      `edit-actividad-${idActividad}`
+    );
+
+    // Verificar que el formulario contiene
+    // el nombre de la actividad existente.
+    const campoNombre = await esperar(
+      driver,
+      'actividad-nombre-input'
+    );
+
+    assert.equal(
+      await campoNombre.getAttribute('value'),
+      'Tour original'
+    );
+
+    // Modificar los datos desde la interfaz.
+    await escribir(
+      driver,
+      'actividad-nombre-input',
+      'Tour cultural actualizado'
+    );
+
+    await escribir(
+      driver,
+      'actividad-fecha-input',
+      '2026-12-18'
+    );
+
+    await escribir(
+      driver,
+      'actividad-hora-input',
+      '15:30'
+    );
+
+    await escribir(
+      driver,
+      'actividad-descripcion-input',
+      'Nuevo recorrido cultural'
+    );
+
+    // Guardar los cambios.
+    await clic(
+      driver,
+      'actividad-form-submit'
+    );
+
+    let actualizado;
+
+    // Esperar a que los cambios se almacenen
+    // realmente en el backend.
+    await driver.wait(async () => {
+
+      const respuesta = await api(
+        'GET',
+        `/actividades/${idActividad}/`,
+        null,
+        usuario.token
+      );
+
+      if (respuesta.status !== 200) {
+        return false;
+      }
+
+      actualizado = respuesta.datos;
+
+      return (
+        actualizado.nombre === 'Tour cultural actualizado' &&
+        actualizado.fecha === '2026-12-18' &&
+        String(actualizado.hora).slice(0, 5) === '15:30' &&
+        actualizado.descripcion === 'Nuevo recorrido cultural'
+      );
+
+    }, ESPERA, 'Los cambios no quedaron almacenados');
+
+    // Comprobar todos los datos actualizados.
+    assert.equal(
+      actualizado.nombre,
+      'Tour cultural actualizado'
+    );
+
+    assert.equal(
+      actualizado.fecha,
+      '2026-12-18'
+    );
+
+    assert.equal(
+      String(actualizado.hora).slice(0, 5),
+      '15:30'
+    );
+
+    assert.equal(
+      actualizado.descripcion,
+      'Nuevo recorrido cultural'
+    );
+
+    // El identificador debe conservarse.
+    assert.equal(
+      actualizado.id_actividad,
+      idActividad
+    );
+
+    // La actividad debe pertenecer al mismo viaje.
+    assert.equal(
+      Number(actualizado.viaje),
+      Number(viaje.id_viaje)
+    );
+
+    // La actividad debe continuar activa.
+    assert.equal(
+      actualizado.activo,
+      true
+    );
+
+    // Comprobar que no se creo un duplicado.
+    const despues = await consultarActividades(
+      usuario.token
+    );
+
+    assert.equal(
+      despues.length,
+      1,
+      'La edicion no debe crear otra actividad'
+    );
+
+    // Esperar la actualizacion de la interfaz.
+    await driver.wait(async () => {
+
+      const fila = await esperar(
+        driver,
+        `actividad-row-${idActividad}`
+      );
+
+      return (await fila.getText()).includes(
+        'Tour cultural actualizado'
+      );
+
+    }, ESPERA, 'La interfaz no refleja la actualizacion');
+
+  });
+
+
+  /**
+   * PF-G27
+   *
+   * Comprueba el borrado logico de actividades
+   * desde la interfaz de TravelMate.
+   *
+   * Verifica que la actividad desaparezca del
+   * listado y deje de estar disponible por su ID.
+   */
+  it('PF-G27 permite eliminar logicamente una actividad', async () => {
+
+    // Preparar un escenario independiente.
+    const { usuario, viaje } = await prepararEscenario(
+      'g27'
+    );
+
+    // Crear una actividad valida mediante la API.
+    const creacion = await api(
+      'POST',
+      '/actividades/',
+      {
+        viaje: viaje.id_viaje,
+        nombre: 'Actividad para eliminar',
+        fecha: '2026-12-15',
+        hora: '10:00:00',
+        descripcion: 'Prueba de borrado logico',
+      },
+      usuario.token
+    );
+
+    assert.equal(
+      creacion.status,
+      201,
+      JSON.stringify(creacion.datos)
+    );
+
+    const idActividad = creacion.datos.id_actividad;
+
+    assert.equal(
+      creacion.datos.activo,
+      true
+    );
+
+    // Comprobar que la actividad existe.
+    const antes = await consultarActividades(
+      usuario.token
+    );
+
+    assert.equal(antes.length, 1);
+
+    // Abrir la pagina y localizar el registro.
+    await irA(driver, '/actividades');
+
+    await esperar(
+      driver,
+      `actividad-row-${idActividad}`
+    );
+
+    // Iniciar el borrado desde la interfaz.
+    await clic(
+      driver,
+      `delete-actividad-${idActividad}`
+    );
+
+    // Localizar el boton visible de confirmacion.
+    const confirmar = await driver.wait(async () => {
+
+      const botones = await driver.findElements(
+        By.css('[data-testid$="-confirm"]')
+      );
+
+      const visibles = [];
+
+      for (const boton of botones) {
+        if (await boton.isDisplayed()) {
+          visibles.push(boton);
+        }
+      }
+
+      if (visibles.length !== 1) {
+        return false;
+      }
+
+      return visibles[0];
+
+    }, ESPERA, 'No se encontro un unico boton de confirmacion');
+
+    await confirmar.click();
+
+    // Esperar a que desaparezca de la interfaz.
+    await driver.wait(async () => {
+
+      const filas = await driver.findElements(
+        css(`actividad-row-${idActividad}`)
+      );
+
+      return filas.length === 0;
+
+    }, ESPERA, 'La actividad sigue visible en el listado');
+
+    // Comprobar que la API ya no permite consultar
+    // directamente la actividad eliminada.
+    const detalle = await api(
+      'GET',
+      `/actividades/${idActividad}/`,
+      null,
+      usuario.token
+    );
+
+    assert.equal(
+      detalle.status,
+      404,
+      JSON.stringify(detalle.datos)
+    );
+
+    // Comprobar que no aparece en el listado.
+    const despues = await consultarActividades(
+      usuario.token
+    );
+
+    assert.equal(
+      despues.length,
+      0
+    );
+
+    assert.ok(
+      !despues.some(
+        actividad =>
+          Number(actividad.id_actividad) === Number(idActividad)
+      )
+    );
+
+    // El viaje asociado debe continuar activo.
+    const viajeActual = await api(
+      'GET',
+      `/viajes/${viaje.id_viaje}/`,
+      null,
+      usuario.token
+    );
+
+    assert.equal(viajeActual.status, 200);
+
+    assert.equal(
+      viajeActual.datos.activo,
+      true
     );
 
   });
