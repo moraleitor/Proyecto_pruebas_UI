@@ -1,0 +1,346 @@
+
+/**
+ * Pruebas funcionales complementarias de actividades.
+ *
+ * Objetivo:
+ * Verificar las reglas de negocio de actividades
+ * desde la interfaz grafica hasta la API REST.
+ *
+ * Se reutilizan los metodos auxiliares originales
+ * desarrollados por Felipe.
+ */
+
+import {
+  describe,
+  it,
+  before,
+  after,
+} from 'node:test';
+
+import assert from 'node:assert/strict';
+
+import {
+  crearNavegador,
+  verificarServicios,
+  irA,
+  escribir,
+  clic,
+  esperar,
+  iniciarSesion,
+  crearUsuario,
+  crearViaje,
+  api,
+  ESPERA,
+  By,
+} from '../helpers.mjs';
+
+
+describe('Actividades - Gabriela (Selenium)', () => {
+
+  let driver;
+
+
+  /**
+   * Verifica los servidores e inicia Chrome.
+   */
+  before(async () => {
+
+    await verificarServicios();
+
+    driver = await crearNavegador();
+
+  });
+
+
+  /**
+   * Cierra el navegador al terminar la suite.
+   */
+  after(async () => {
+
+    await driver?.quit();
+
+  });
+
+
+  /**
+   * Crea un usuario y un viaje independientes
+   * para cada escenario de prueba.
+   */
+  async function prepararEscenario(prefijo) {
+
+    const usuario = await crearUsuario(prefijo);
+
+    const viaje = await crearViaje(
+      usuario.token,
+      {
+        nombre: 'Viaje funcional Gabriela',
+        fecha_inicio: '2026-12-10',
+        fecha_fin: '2026-12-20',
+        presupuesto: '1500000',
+      }
+    );
+
+    await iniciarSesion(
+      driver,
+      usuario.usuario,
+      usuario.password
+    );
+
+    return { usuario, viaje };
+
+  }
+
+
+  /**
+   * Consulta las actividades del usuario
+   * directamente mediante la API REST.
+   */
+  async function consultarActividades(token) {
+
+    const respuesta = await api(
+      'GET',
+      '/actividades/',
+      null,
+      token
+    );
+
+    assert.equal(
+      respuesta.status,
+      200,
+      'No fue posible consultar las actividades'
+    );
+
+    assert.ok(
+      Array.isArray(respuesta.datos),
+      'La API debe devolver una lista'
+    );
+
+    return respuesta.datos;
+
+  }
+
+
+  /**
+   * Abre el formulario y completa los datos
+   * de una actividad desde la interfaz.
+   */
+  async function completarFormulario(
+    idViaje,
+    nombre,
+    fecha,
+    hora = '09:00'
+  ) {
+
+    await irA(driver, '/actividades');
+
+    await clic(
+      driver,
+      'create-actividad-button'
+    );
+
+    const selector = await esperar(
+      driver,
+      'actividad-viaje-select'
+    );
+
+    // Esperar a que aparezca el viaje creado.
+    await driver.wait(async () => {
+
+      const opciones = await selector.findElements(
+        By.css(`option[value="${idViaje}"]`)
+      );
+
+      return opciones.length > 0;
+
+    }, ESPERA);
+
+    // Seleccionar especificamente el viaje del caso.
+    await escribir(
+      driver,
+      'actividad-viaje-select',
+      String(idViaje)
+    );
+
+    await escribir(
+      driver,
+      'actividad-nombre-input',
+      nombre
+    );
+
+    await escribir(
+      driver,
+      'actividad-fecha-input',
+      fecha
+    );
+
+    await escribir(
+      driver,
+      'actividad-hora-input',
+      hora
+    );
+
+    await escribir(
+      driver,
+      'actividad-descripcion-input',
+      'Prueba funcional de actividades'
+    );
+
+  }
+
+  
+
+
+  /**
+   * PF-G23
+   *
+   * Comprueba que no se pueda crear una actividad
+   * antes de la fecha inicial de su viaje.
+   */
+  it('PF-G23 rechaza una actividad anterior al viaje', async () => {
+
+    const { usuario, viaje } = await prepararEscenario(
+      'g23'
+    );
+
+    const nombre = 'Actividad anterior al viaje';
+
+    const antes = await consultarActividades(
+      usuario.token
+    );
+
+    assert.ok(
+      !antes.some((a) => a.nombre === nombre),
+      'El escenario inicial contiene datos inesperados'
+    );
+
+    await completarFormulario(
+      viaje.id_viaje,
+      nombre,
+      '2026-12-09'
+    );
+
+    // Comprueba que Selenium haya escrito la fecha.
+    const campoFecha = await esperar(
+      driver,
+      'actividad-fecha-input'
+    );
+
+    assert.equal(
+      await campoFecha.getAttribute('value'),
+      '2026-12-09'
+    );
+
+    // Intenta guardar desde la interfaz.
+    await clic(
+      driver,
+      'actividad-form-submit'
+    );
+
+    // Verifica el mensaje de validacion.
+    const error = await esperar(
+      driver,
+      'actividad-fecha-error'
+    );
+
+    const mensaje = await error.getText();
+
+    assert.equal(
+      mensaje.trim(),
+      'La fecha debe estar dentro del rango del viaje (2026-12-10 a 2026-12-20).'
+    );
+
+    // Comprueba que no se hayan creado actividades.
+    const despues = await consultarActividades(
+      usuario.token
+    );
+
+    assert.equal(
+      despues.length,
+      antes.length
+    );
+
+    assert.ok(
+      !despues.some((a) => a.nombre === nombre),
+      'La actividad invalida fue almacenada'
+    );
+
+  });
+
+
+  /**
+   * PF-G24
+   *
+   * Comprueba que no se pueda crear una actividad
+   * despues de la fecha final de su viaje.
+   */
+  it('PF-G24 rechaza una actividad posterior al viaje', async () => {
+
+    const { usuario, viaje } = await prepararEscenario(
+      'g24'
+    );
+
+    const nombre = 'Actividad posterior al viaje';
+
+    const antes = await consultarActividades(
+      usuario.token
+    );
+
+    assert.ok(
+      !antes.some((a) => a.nombre === nombre),
+      'El escenario inicial contiene datos inesperados'
+    );
+
+    await completarFormulario(
+      viaje.id_viaje,
+      nombre,
+      '2026-12-21'
+    );
+
+    // Verifica la fecha introducida.
+    const campoFecha = await esperar(
+      driver,
+      'actividad-fecha-input'
+    );
+
+    assert.equal(
+      await campoFecha.getAttribute('value'),
+      '2026-12-21'
+    );
+
+    // Intenta registrar la actividad.
+    await clic(
+      driver,
+      'actividad-form-submit'
+    );
+
+    // Comprueba el mensaje de error.
+    const error = await esperar(
+      driver,
+      'actividad-fecha-error'
+    );
+
+    const mensaje = await error.getText();
+
+    assert.equal(
+      mensaje.trim(),
+      'La fecha debe estar dentro del rango del viaje (2026-12-10 a 2026-12-20).'
+    );
+
+    // Verifica que no se almacenen datos invalidos.
+    const despues = await consultarActividades(
+      usuario.token
+    );
+
+    assert.equal(
+      despues.length,
+      antes.length
+    );
+
+    assert.ok(
+      !despues.some((a) => a.nombre === nombre),
+      'La actividad posterior fue almacenada'
+    );
+
+  });
+
+});
