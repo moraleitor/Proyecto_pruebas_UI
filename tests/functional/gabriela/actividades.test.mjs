@@ -186,7 +186,9 @@ describe('Actividades - Gabriela (Selenium)', () => {
       'Prueba funcional de actividades'
     );
 
-  }
+    }
+    
+
 
   
 
@@ -1031,4 +1033,325 @@ describe('Actividades - Gabriela (Selenium)', () => {
 
   });
 
+
+
+  /**
+   * Cambia el estado de un viaje mediante la API.
+   *
+   * Comprueba que la transicion sea aceptada
+   * y que el estado devuelto sea el solicitado.
+   */
+  async function cambiarEstadoViaje(
+    usuario,
+    viaje,
+    estado
+  ){
+
+    const respuesta = await api(
+      'PATCH',
+      `/viajes/${viaje.id_viaje}/`,
+      {
+        estado,
+      },
+      usuario.token
+    );
+
+    assert.equal(
+      respuesta.status,
+      200,
+      `No fue posible cambiar el estado a ${estado}`
+    );
+
+    assert.equal(
+      respuesta.datos.estado,
+      estado
+    );
+
+    return respuesta.datos;
+
+  }
+
+
+  /**
+   * Verifica el bloqueo de nuevas actividades
+   * cuando un viaje esta finalizado o cancelado.
+   *
+   * Comprueba la interfaz, la API REST
+   * y la persistencia de la informacion.
+   */
+  async function verificarBloqueoViajeCerrado(
+    prefijo,
+    estadoFinal
+  ) {
+
+    // Crear un usuario y un viaje independientes.
+    const { usuario, viaje } =
+      await prepararEscenario(prefijo);
+
+    // Todo viaje debe comenzar como planeado.
+    assert.equal(
+      viaje.estado,
+      'planeado'
+    );
+
+    // Un viaje debe estar en curso antes
+    // de poder pasar al estado finalizado.
+    if (estadoFinal === 'finalizado') {
+
+      await cambiarEstadoViaje(
+        usuario,
+        viaje,
+        'en_curso'
+      );
+
+    }
+
+    // Aplicar el estado terminal correspondiente.
+    await cambiarEstadoViaje(
+      usuario,
+      viaje,
+      estadoFinal
+    );
+
+    // Verificar el estado almacenado en el backend.
+    const consulta = await api(
+      'GET',
+      `/viajes/${viaje.id_viaje}/`,
+      null,
+      usuario.token
+    );
+
+    assert.equal(
+      consulta.status,
+      200
+    );
+
+    assert.equal(
+      consulta.datos.estado,
+      estadoFinal
+    );
+
+    // Comprobar que no existan actividades previas.
+    const antes =
+      await consultarActividades(usuario.token);
+
+    assert.equal(
+      antes.length,
+      0
+    );
+
+    // Cargar la interfaz con el estado actualizado.
+    await irA(
+      driver,
+      '/actividades'
+    );
+
+    // Localizar el selector que contiene el viaje.
+    const selector = await driver.wait(
+      async () => {
+
+        return await driver.executeScript(
+          `
+          return Array.from(
+            document.querySelectorAll('select')
+          ).find(select =>
+            Array.from(select.options).some(
+              option =>
+                option.value === String(arguments[0])
+            )
+          ) || null;
+          `,
+          viaje.id_viaje
+        );
+
+      },
+      ESPERA
+    );
+
+    // Seleccionar el viaje cerrado en el filtro.
+    await driver.executeScript(
+      `
+      const select = arguments[0];
+
+      Object.getOwnPropertyDescriptor(
+        HTMLSelectElement.prototype,
+        'value'
+      ).set.call(
+        select,
+        String(arguments[1])
+      );
+
+      select.dispatchEvent(
+        new Event('input', { bubbles: true })
+      );
+
+      select.dispatchEvent(
+        new Event('change', { bubbles: true })
+      );
+      `,
+      selector,
+      viaje.id_viaje
+    );
+
+    // Verificar que aparezca la alerta de bloqueo.
+    const alerta = await esperar(
+      driver,
+      'actividades-locked-alert'
+    );
+
+    const mensaje =
+      (await alerta.getText()).toLowerCase();
+
+    // La alerta debe identificar el estado del viaje.
+    assert.ok(
+      mensaje.includes(estadoFinal),
+      'La alerta no identifica el estado del viaje'
+    );
+
+    // Verificar el mensaje de bloqueo esperado.
+    assert.ok(
+      mensaje.includes(
+        'viaje bloqueado para nuevas actividades'
+      ),
+      'No aparece el mensaje de bloqueo esperado'
+    );
+
+    // Localizar el boton de creacion.
+    const boton = await esperar(
+      driver,
+      'create-actividad-button'
+    );
+
+    // El boton debe estar deshabilitado.
+    assert.equal(
+      await boton.isEnabled(),
+      false,
+      'Se permite crear actividades en un viaje cerrado'
+    );
+
+    // Intentar crear directamente una actividad
+    // mediante la API REST.
+    //
+    // Esto demuestra que la restriccion no depende
+    // exclusivamente de la interfaz grafica.
+    const intento = await api(
+      'POST',
+      '/actividades/',
+      {
+        viaje: viaje.id_viaje,
+        nombre: 'Actividad no permitida',
+        fecha: '2026-12-15',
+        hora: '10:00:00',
+        descripcion: 'Prueba de viaje cerrado',
+      },
+      usuario.token
+    );
+
+    // El backend debe rechazar la solicitud.
+    assert.equal(
+      intento.status,
+      400,
+      'El backend no rechazo la actividad'
+    );
+
+    // Verificar el motivo del rechazo.
+    assert.ok(
+      JSON.stringify(intento.datos)
+        .toLowerCase()
+        .includes('finalizado o cancelado'),
+      'La API no devolvio el motivo esperado'
+    );
+
+    // Consultar nuevamente las actividades.
+    const despues =
+      await consultarActividades(usuario.token);
+
+    // No se debe haber creado ningun registro.
+    assert.equal(
+      despues.length,
+      antes.length
+    );
+
+    assert.equal(
+      despues.length,
+      0
+    );
+
+    // Consultar el viaje al finalizar la prueba.
+    const viajeFinal = await api(
+      'GET',
+      `/viajes/${viaje.id_viaje}/`,
+      null,
+      usuario.token
+    );
+
+    assert.equal(
+      viajeFinal.status,
+      200
+    );
+
+    // El viaje debe conservar su estado terminal.
+    assert.equal(
+      viajeFinal.datos.estado,
+      estadoFinal
+    );
+
+    // Finalizar o cancelar un viaje no implica
+    // que haya sido eliminado logicamente.
+    assert.equal(
+      viajeFinal.datos.activo,
+      true
+    );
+
+  }
+
+
+  /**
+   * PF-G29
+   *
+   * Comprueba que no sea posible registrar
+   * nuevas actividades en viajes finalizados.
+   *
+   * Verifica:
+   * - Transicion correcta del estado.
+   * - Mensaje de bloqueo en la interfaz.
+   * - Boton de creacion deshabilitado.
+   * - Rechazo HTTP 400 desde la API REST.
+   * - Ausencia de actividades registradas.
+   * - Conservacion del estado del viaje.
+   */
+  it('PF-G29 impide crear actividades en viajes finalizados', async () => {
+
+    await verificarBloqueoViajeCerrado(
+      'g29',
+      'finalizado'
+    );
+
+  });
+
+
+  /**
+   * PF-G30
+   *
+   * Comprueba que no sea posible registrar
+   * nuevas actividades en viajes cancelados.
+   *
+   * Verifica:
+   * - Cancelacion correcta del viaje.
+   * - Mensaje de bloqueo en la interfaz.
+   * - Boton de creacion deshabilitado.
+   * - Rechazo HTTP 400 desde la API REST.
+   * - Ausencia de actividades registradas.
+   * - Conservacion del estado del viaje.
+   */
+  it('PF-G30 impide crear actividades en viajes cancelados', async () => {
+
+    await verificarBloqueoViajeCerrado(
+      'g30',
+      'cancelado'
+    );
+
+  });
+
 });
+
